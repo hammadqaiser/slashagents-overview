@@ -1,0 +1,38 @@
+SlashAgents Proprietary Notice
+
+Copyright (c) 2026 Hammad Qaiser. All rights reserved.
+
+This repository, including its text, diagrams, tables, test descriptions and the descriptions of the
+SlashAgents architecture, design, invariants and methods (together, the "Materials"), is the exclusive
+property of Hammad Qaiser.
+
+1. Viewing only. The Materials are made public solely so that they can be read. Apart from the rights
+   GitHub's Terms of Service require for public repositories (viewing the repository and forking it
+   within GitHub), no right or licence is granted, whether express, implied, by estoppel or otherwise.
+
+2. Restrictions. Without the prior written permission of Hammad Qaiser, you may not:
+   (a) use, copy, reproduce, modify, translate, adapt or create derivative works of the Materials;
+   (b) distribute, publish, sublicense, sell, rent or otherwise make the Materials available to others,
+       except by linking to this repository;
+   (c) implement, commercialise or offer as a product or service any system, software or method based
+       on the architecture, designs or methods described in the Materials;
+   (d) use the Materials, in whole or in part, to train, fine-tune or evaluate machine-learning models,
+       or include them in any dataset;
+   (e) use the names "SlashAgents" or "Slash Labs", or any associated logo, in a way that suggests
+       endorsement or affiliation.
+
+3. Source code. The SlashAgents source code is not included in this repository and is not licensed.
+
+4. Confidential information. Nothing in this repository waives the confidentiality of any material not
+   published here, including source code, documents, keys, data and deployment details.
+
+5. Citation. Brief quotation with attribution to Hammad Qaiser and a link to this repository, for
+   academic review, commentary or news reporting, is permitted where applicable law allows it.
+
+6. No warranty. The Materials are provided "as is", without warranty of any kind. In no event shall
+   the author be liable for any claim, damages or other liability arising from the Materials.
+
+7. Reservation. All rights not expressly granted are reserved. Any use that breaches this notice
+   terminates any permission you may have had and may infringe the author's rights.
+
+For permission requests: hammadqais2@gmail.com
