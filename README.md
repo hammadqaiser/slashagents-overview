@@ -1,25 +1,22 @@
 <h1 align="center">SlashAgents</h1>
 
 <h3 align="center">A Multi-Agent Framework for On-Chain Asset Management<br>under a Wallet-Signed Policy Kernel</h3>
-<p align="center">AI agents that trade Hyperliquid 24/7, but can't touch your money.</p>
+<p align="center">AI agents that manage portfolio on-chain 24/7, but can't touch your money.</p>
 
 ---
 
 > **TL;DR:** The agents can argue about markets all day. They hold no keys and have no execution tools. Every trade
 > passes a deterministic Rust kernel that only signs what your wallet-signed mandate allows, using a key that
-> cannot withdraw. **50 real Hyperliquid transactions, 16 placed by the agents alone, all 50 verified** against
+> cannot withdraw. **50 real transactions, 16 placed by the agents alone, all 50 verified** against
 > the public explorer.
 >
-> **See it on Hyperliquid's own explorer:** [agent account](https://app.hyperliquid-testnet.xyz/explorer/address/0xB251AaA073e13009c58472ae3Ac91D7b19da7b28) ·
+> **See it on Hyperliquid's own explorer (our venue):** [agent account](https://app.hyperliquid-testnet.xyz/explorer/address/0xB251AaA073e13009c58472ae3Ac91D7b19da7b28) ·
 > [an agent entry](https://app.hyperliquid-testnet.xyz/explorer/tx/0x881fae5d3b81d8548999042c0a4b5a010e00c642d684f7262be859affa85b23f) ·
 > [its exit at the stop](https://app.hyperliquid-testnet.xyz/explorer/tx/0x1bdf13de04ffade51d58042c0b7cd90102002bc39ff2ccb7bfa7bf30c3f387cf)
 
-**About this repository.** The source code of SlashAgents is private. This page explains what the system is, how it
+**About this repository.** This page explains what the slashagents is, how it
 works and how it was tested. The technical document, security self-assessment, full transaction list and a walkthrough
-of the running system are available on request.
-
-Designed and built by **Hammad Qaiser**. Entered in the 2026 Shenzhen FinTechathon (International Track, Topic F:
-Agent Wallet) as team Slash Labs.
+of the running system are available on request. The source code of SlashAgents is private until it not completed and audited. 
 
 ## 1. The problem
 
