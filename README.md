@@ -1,22 +1,39 @@
 <h1 align="center">SlashAgents</h1>
 
 <h3 align="center">A Multi-Agent Framework for On-Chain Asset Management<br>under a Wallet-Signed Policy Kernel</h3>
-<p align="center">AI agents that manage portfolio on-chain 24/7, but can't touch your money.</p>
+<!-- <p align="center">AI agents that manage portfolio on-chain 24/7, but can't touch your money.</p> -->
 
 ---
 
 > **TL;DR:** The agents can argue about markets all day. They hold no keys and have no execution tools. Every trade
 > passes a deterministic Rust kernel that only signs what your wallet-signed mandate allows, using a key that
-> cannot withdraw. **50 real transactions, 16 placed by the agents alone, all 50 verified** against
-> the public explorer.
+> cannot withdraw.
 >
-> **See it on Hyperliquid's own explorer (our venue):** [agent account](https://app.hyperliquid-testnet.xyz/explorer/address/0xB251AaA073e13009c58472ae3Ac91D7b19da7b28) ·
+<!--
+> **See it on Hyperliquid's own explorer (our test venue):** [agent account](https://app.hyperliquid-testnet.xyz/explorer/address/0xB251AaA073e13009c58472ae3Ac91D7b19da7b28) ·
 > [an agent entry](https://app.hyperliquid-testnet.xyz/explorer/tx/0x881fae5d3b81d8548999042c0a4b5a010e00c642d684f7262be859affa85b23f) ·
-> [its exit at the stop](https://app.hyperliquid-testnet.xyz/explorer/tx/0x1bdf13de04ffade51d58042c0b7cd90102002bc39ff2ccb7bfa7bf30c3f387cf)
+> [its exit at the stop](https://app.hyperliquid-testnet.xyz/explorer/tx/0x1bdf13de04ffade51d58042c0b7cd90102002bc39ff2ccb7bfa7bf30c3f387cf) -->
 
 **About this repository.** This page explains what the slashagents is, how it
 works and how it was tested. The technical document, security self-assessment, full transaction list and a walkthrough
-of the running system are available on request. The source code of SlashAgents is private until it not completed and audited. 
+of the running system are available on request. The source code of SlashAgents is private until it is completed and audited. 
+
+## Two versions
+
+**FYP version (this page).** The multi-agent society: analysts debate, validators check,
+and a Bill router passes approved proposals to the Rust signer and executor. Deployed on a
+Linux server in Oct–Nov 2026 (testnet orders). The prompt-injection
+suite (57 payloads, 12 vectors) belongs to this version.
+
+**Startup version (in the build phase).** The society was removed: the users will connect
+their own agents like claude and chatgpt , and SlashAgents will provide the mandate kernel, execution, market data and a
+strategy runtime:
+- User strategies run in a **gVisor** sandbox.
+- A **point-in-time backtest** that only gives a strategy data with
+  `available_time < decision_time` , run under gVisor.
+- Recorders and a backfill for every Hyperliquid market's 1-minute bars, funding and snapshots.
+- Mandate version 3 in the schema and compiler, and wallet sign-in for agents (OAuth).
+
 
 ## 1. The problem
 
@@ -30,8 +47,6 @@ once CPUs enforced memory protection (a Ring 0 kernel and Ring 3 user space), so
 machine down with it. The agent economy is repeating the old mistake: probabilistic LLMs run in "Ring 0", with direct
 access to private keys and execution tools. SlashAgents moves the models to user space and puts a deterministic policy
 kernel between every idea and the user's funds.
-
-> **Code computes the state → models interpret it → code applies policy → the user's wallet holds authority.**
 
 ## 2. System architecture
 
