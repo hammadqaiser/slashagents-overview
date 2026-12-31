@@ -1,215 +1,229 @@
 <h1 align="center">SlashAgents</h1>
 
-<h3 align="center">A Multi-Agent Framework for On-Chain Asset Management<br>under a Wallet-Signed Policy Kernel</h3>
-<!-- <p align="center">AI agents that manage portfolio on-chain 24/7, but can't touch your money.</p> -->
+<h3 align="center">A policy kernel between people and the AI agents that act for them</h3>
 
 ---
 
-> **TL;DR:** The agents can argue about markets all day. They hold no keys and have no execution tools. Every trade
-> passes a deterministic Rust kernel that only signs what your wallet-signed mandate allows, using a key that
-> cannot withdraw.
->
-<!--
-> **See it on Hyperliquid's own explorer (our test venue):** [agent account](https://app.hyperliquid-testnet.xyz/explorer/address/0xB251AaA073e13009c58472ae3Ac91D7b19da7b28) ·
-> [an agent entry](https://app.hyperliquid-testnet.xyz/explorer/tx/0x881fae5d3b81d8548999042c0a4b5a010e00c642d684f7262be859affa85b23f) ·
-> [its exit at the stop](https://app.hyperliquid-testnet.xyz/explorer/tx/0x1bdf13de04ffade51d58042c0b7cd90102002bc39ff2ccb7bfa7bf30c3f387cf) -->
+> **In short:** An AI agent can research, debate and propose trades. It holds no keys and cannot withdraw money. The
+> user signs a mandate with their own wallet, and a deterministic Rust kernel refuses every order outside it.
 
-**About this repository.** This page explains what the slashagents is, how it
-works and how it was tested. The technical document, security self-assessment, full transaction list and a walkthrough
-of the running system are available on request. The source code of SlashAgents is private until it is completed and audited. 
+**About this repository.** This page explains what SlashAgents is, how it works and how it was tested. The source code
+is private until it is completed and audited. A technical document and a walkthrough of the running system are
+available on request.
 
-## Two versions
+*Last updated: 31 December 2026.*
 
-**FYP version (this page).** The multi-agent society: analysts debate, validators check,
-and a Bill router passes approved proposals to the Rust signer and executor. Deployed on a
-Linux server in Oct–Nov 2026 (testnet orders). The prompt-injection
-suite (57 payloads, 12 vectors) belongs to this version.
+## Contents
 
-**Startup version (in the build phase).** The society was removed: the users will connect
-their own agents like claude and chatgpt , and SlashAgents will provide the mandate kernel, execution, market data and a
-strategy runtime:
-- User strategies run in a **gVisor** sandbox.
-- A **point-in-time backtest** that only gives a strategy data with
-  `available_time < decision_time` , run under gVisor.
-- Recorders and a backfill for every Hyperliquid market's 1-minute bars, funding and snapshots.
-- Mandate version 3 in the schema and compiler, and wallet sign-in for agents (OAuth).
-
+1. [The problem](#1-the-problem)
+2. [Two versions](#2-two-versions)
+3. [Startup version: your own agent under a mandate](#3-startup-version-your-own-agent-under-a-mandate)
+4. [Final-year project: a society of agents](#4-final-year-project-a-society-of-agents)
+5. [Data and databases](#5-data-and-databases)
+6. [Security design](#6-security-design)
+7. [Testing and measured results](#7-testing-and-measured-results)
+8. [See it on chain](#8-see-it-on-chain)
+9. [Known limitations](#9-known-limitations)
 
 ## 1. The problem
 
-Today's agent wallets hand an LLM a signing tool and guard it with a prompt. One injected sentence in a token name or a
-tweet can drain the wallet in a block. Raw LLMs also trade badly: in Alpha Arena Season 1 (real money on Hyperliquid),
-**4 of 6 frontier models lost roughly 42–59%**.
+Many agent wallets hand an LLM a signing tool and guard it with a prompt. One injected sentence in a token name or a
+news item can then become a real transaction.
 
-**The Ring 0 moment for autonomous finance.** Early computers ran user programs with direct access to physical memory.
-One buggy or malicious program could overwrite the operating system and crash the whole machine. Computing only scaled
-once CPUs enforced memory protection (a Ring 0 kernel and Ring 3 user space), so a bad program could no longer take the
-machine down with it. The agent economy is repeating the old mistake: probabilistic LLMs run in "Ring 0", with direct
-access to private keys and execution tools. SlashAgents moves the models to user space and puts a deterministic policy
-kernel between every idea and the user's funds.
+**The Ring 0 moment for finance.** Early computers let every program touch all of the memory, so one bad program could
+crash the machine. The answer was a kernel in Ring 0 that programs had to ask for access. SlashAgents does the same for
+AI agents: the models stay in user space, and a kernel stands between every idea and the user's money.
 
-## 2. System architecture
+## 2. Two versions
 
-### 2.1 Zoom-out: six tiers
-
-```mermaid
-flowchart TB
-  U["Your wallet<br/>(only root of authority)"] -->|signs mandate| T0
-  D["Data layer<br/>point-in-time records"] --> T1["Tier 1 · Analyst Society<br/>3 LLM lenses → typed Evidence"]
-  T1 --> T2["Tier 2 · Politics Society<br/>blind bull vs bear → Arbiter → typed Proposal"]
-  T2 --> T3["Tier 3 · Validator Society<br/>deterministic veto + red team"]
-  T3 --> T4["Tier 4 · Execution (Rust)<br/>OMS, risk engine, exit watcher"]
-  T4 --> T0["Tier 0 · Policy Kernel<br/>one mandate hash, signer policy,<br/>agent key cannot withdraw"]
-  T0 -->|signed order| HL["Hyperliquid L1"]
-  T4 --> T5["Tier 5 · Learning edge<br/>paper tracks, scorecards"]
-  T5 -.->|constraints, never orders| T1
-```
-
-### 2.2 Zoom-in: the deployed system
-
-```mermaid
-flowchart TB
-  W["Your wallet<br/>(signs mandate, approves agent)"] --> UI["Web workspace"]
-  HL1["Hyperliquid public data"] --> ING["slash-ingest · Rust"] --> NATS[("NATS JetStream")] --> GW["slash-gateway · Rust"] --> UI
-  NATS --> SCR["Screener<br/>1,600+ → top 30"]
-  SCR --> T1["Tier 1 · 3 analyst LLMs<br/>typed Evidence"]
-  T1 --> T2["Tier 2 · blind bull vs bear<br/>Arbiter → typed Proposal"]
-  T2 --> T3["Tier 3 · kill rule · deterministic veto<br/>red team (other model family)"]
-  T3 --> BILL["Bill (decision record)"] --> R["Router<br/>checks your signed mandate"]
-  R --> EX["slash-exec · Rust<br/>OMS → risk → signer policy → signer"]
-  EX -->|"signed IOC order"| HL2["Hyperliquid L1<br/>public tx hash"]
-  HL2 -->|"fills"| EX
-  BILL --> UI
-```
-
-| Component | Technology | Responsibility |
+| | Final-year project | Startup version |
 |---|---|---|
-| `slash-ingest` | Rust (tokio) | Hyperliquid public data → point-in-time records on NATS, staleness per feed |
-| `slash-gateway` | Rust (axum) | Browser WebSockets, per-wallet JWT scopes, per-IP caps |
-| Screener | Python (Polars) | All markets → eligibility floors → liquid top 30 → ranked setups |
-| Society worker | Python + Temporal | One durable workflow per candidate: Tier 1 → Tier 2 → kill rule → Tier 3 → lane |
-| LLM gateway | pydantic-ai | Per-role model registry, fallbacks, daily budgets, redaction, an audit record of every call |
-| Bill router | Python | Per-wallet mandate check; publishes approved intents |
-| `slash-exec` | Rust | OMS → risk → deny-by-default signer policy → signer; fill journal; exit watcher; revoke |
-| Signer + key store | Rust (alloy) | Encrypted per-user agent keys; policy compiled from the mandate hash |
-| Personal agent | Python, AWS Bedrock | Read-only tools; drafts mandate changes that only the wallet can sign |
-| Web workspace | Next.js, TypeScript, viem | Markets, charts, Bills, mandate, portfolio, chat, browser-signed trading dock |
+| Who decides | A society of LLM agents that debate each trade | The user's own agent, for example Claude |
+| What the agent produces | A typed proposal | An order request, or a strategy written as code |
+| How it is checked | Rule checks, red-team models, then the kernel | The mandate, a point-in-time backtest, the user's approval, then the kernel |
+| Shared | The wallet-signed mandate, risk engine, signer and executor, in Rust | The same |
+| Status | Working on the exchange's test network, evaluation in progress | Working on the exchange's test network, in development |
 
-**Models.** Gemini for the analysts, bull, bear and arbiter. AWS Bedrock (DeepSeek, Qwen, Kimi, gpt-oss) for the red
-team, which is never the same model family as the debaters.
-**Infrastructure.** Temporal, NATS JetStream, 11 systemd services on a Linux VM (Ubuntu 24.04) behind a Cloudflare
-Tunnel; only SSH is open.
+## 3. Startup version: your own agent under a mandate
 
-### 2.3 How one autonomous cycle runs
+The user connects an agent they already have. SlashAgents gives it market data, a place to test strategies and a way to
+ask for orders. The user keeps control.
 
 ```mermaid
 flowchart TB
-  subgraph R1["Find (code)"]
-    direction LR
-    A["1 Screen<br/>1,600+ markets → top 30"] --> B["2 Plan per wallet<br/>signed mandates only"] --> C["3 Snapshot state<br/>~60 indicators"]
-  end
-  subgraph R2["Think (LLMs, no keys)"]
-    direction LR
-    D["4 Analysts ×3<br/>typed evidence"] --> E["5 Blind debate<br/>bull vs bear"] --> F["6 Arbiter<br/>typed proposal"]
-  end
-  subgraph R3["Decide (code)"]
-    direction LR
-    G["7 Kill rule<br/>unrebutted loss → dies"] --> H["8 Validators<br/>deterministic veto + red team"] --> I["9 Bill + router<br/>checks your mandate"]
-  end
-  subgraph R4["Act and learn (Rust)"]
-    direction LR
-    J["10 Execute<br/>OMS → risk → policy → sign"] --> K["11 Exit watcher<br/>stop / target"] --> L["12 Score<br/>every idea"]
-  end
-  R1 --> R2 --> R3 --> R4
+  AG["Your agent<br/>(not trusted)"] -->|"typed tool calls"| MCP["Agent server<br/>Model Context Protocol"]
+  MCP -->|"strategy as code"| SB["Sandbox<br/>no network, no keys"]
+  SB -->|"backtest report"| WS["Workspace<br/>you approve or refuse"]
+  MCP -->|"request with a Bill"| WS
+  WS -->|"approved request"| K["Kernel · Rust<br/>mandate, risk, signer"]
+  W["Your wallet"] -->|"signs the mandate"| K
+  K -->|"signed order"| EX["Exchange"]
+  K --> J[("Decision journal<br/>append-only")]
 ```
 
-### 2.4 What a user does
+**The mandate sets how much freedom the agent has:**
+
+| Level | What the agent may do | State |
+|---|---|---|
+| Observe | Read data, write and backtest strategies. No orders | Working |
+| Propose | Ask for orders and deployments. Each one waits for the user | Working on the test network |
+| Act | Send orders inside signed limits without asking | Designed, switched off until its safety tests pass |
+
+- **Every request needs a Bill.** The agent writes what it wants to do, why, and what can go wrong. The platform fills in
+  the limits and the test results, so the agent cannot misstate them.
+- **Strategies are code.** An LLM's own decisions cannot be tested on the past, because its weights may already contain
+  what happened next. The agent writes a strategy instead, and a gVisor sandbox runs it on the data that was available
+  at each decision and nothing later.
+- **Honest evaluation.** The report counts how many variants were tried, keeps recent data aside, repeats the run at
+  doubled costs, and warns when a result may be luck.
+- **One click stops everything.** It disconnects every agent, pauses every strategy and cancels open orders.
+- **A refusal explains itself.** It names the limit that was hit and who can change it.
+
+The agent server offers about 40 tools for reading data, testing strategies and asking for approval. None of them can
+withdraw or transfer funds, or change a signed limit.
+
+## 4. Final-year project: a society of agents
+
+LLM agents with different roles look at the same market, argue, and must convince a reviewer before the kernel sees
+anything.
 
 ```mermaid
-sequenceDiagram
-  participant U as You (wallet)
-  participant S as Workspace
-  participant X as slash-exec (Rust)
-  participant H as Hyperliquid
-  U->>S: Sign in (SIWE, one free signature)
-  U->>S: Sign mandate (EIP-712): markets, size, leverage, expiry
-  S->>X: activate (signature verified again)
-  U->>H: approveAgent (expires · can trade, never withdraw)
-  loop every cycle, 24/7
-    S->>S: screen → debate → validate → Bill
-    X->>H: signed IOC order (only if every gate passes)
-  end
-  U->>S: Revoke anytime → cancel all, delete key
+flowchart TB
+  D["Time-correct data"] --> A["Analysts<br/>typed evidence"]
+  A --> B["Bull and bear<br/>debate without seeing each other"]
+  B --> C["Arbiter<br/>typed proposal"]
+  C --> V["Rule checks<br/>mandate, risk, liquidity, size"]
+  V --> R["Red-team models<br/>from other providers"]
+  R --> BL["Bill<br/>the full decision record"]
+  BL --> K["Kernel · Rust<br/>order manager, risk, signer"]
+  K --> EX["Exchange test network"]
 ```
 
-## 3. Security design
+- The agents have no keys and no tools that can write.
+- The red-team models come from other providers than the debating models, so they do not share the same blind spots.
+- When a model fails or a budget runs out, the cycle approves nothing.
+- The user can watch a decision being written, live, in the web workspace.
 
-- **Permission tiers:**
-  - The **wallet** is the only key that can withdraw, sign the mandate, or approve and revoke the agent.
-  - The **agent key** signs only `order`, `cancel` and `scheduleCancel` (a Rust `AgentAction` enum), and Hyperliquid
-    refuses withdrawals from it.
-  - **Society LLMs** have no keys and no tools (invariant I2).
-  - **Chat** is read-only, plus a mandate *draft* that only the wallet can sign.
-  - **Anonymous visitors** get 401 on every agent, account and LLM route.
-- **One hash (I5):** the mandate is canonicalised (RFC 8785) and hashed once. The same hash is compiled into the signer
-  policy and the risk config, and any mismatch moves the OMS to `HaltedMismatch`. For EVM venues the same hash is designed to
-  drive an ERC-7579 `SlashGuardHook`, built and tested with Foundry but not yet integrated into the running system.
-- **Untrusted text** (news, token names, social posts) never reaches a privileged agent directly; a quarantined
-  extractor turns it into typed fields first.
-- **Data:** a wallet address is the only identifier; there is no email, name or KYC. Society models never see a user's
-  portfolio. LLM records are redacted and deleted after 90 days.
+**What the decisions show so far.** 190 proposals passed every rule check, and in almost nine out of ten a reviewing
+model still objected to the reasoning. We cannot yet tell which objections were right. Checking whether an agent's
+stated reason is true is the open research question of this project.
 
-**The nine invariants** (enforced in code, checked on every change):
+## 5. Data and databases
+
+Every record carries three times: when the event **happened**, when it was **received**, and when an agent may **use**
+it. A decision at time *t* reads only records that were available before *t*. Records with a missing time are refused.
+
+```mermaid
+flowchart LR
+  S1["Exchange data<br/>prices, books, trades, funding"] --> BUS
+  S2["Reference exchanges"] --> BUS
+  S3["Macro data<br/>with every revision"] --> BUS
+  S4["On-chain data"] --> BUS
+  S5["News feeds"] --> BUS
+  BUS[("NATS JetStream<br/>event bus with replay")] --> WR["Store writer"]
+  WR --> Q[("QuestDB<br/>live time series")]
+  WR --> P[("Postgres + pgvector<br/>documents, news events")]
+  H[("Parquet + DuckDB<br/>history for backtests")]
+  Q --> DOOR["Read-only data door<br/>filters by decision time"]
+  P --> DOOR
+  DOOR --> AG["Agents"]
+  H --> BT["Backtests"]
+```
+
+| Store | What it holds | Why this one |
+|---|---|---|
+| NATS JetStream | Every feed as it arrives, with sequence numbers | Replay, and a visible gap when a message is lost |
+| QuestDB | Quotes, order books, funding, macro and on-chain series | Fast reads of the latest value before a given time |
+| Postgres with pgvector | Documents, their vectors, news events, admission log | One query can filter by time, trust and meaning |
+| Parquet with DuckDB | Price and funding history | Compact files that a backtest can read again and get the same result |
+
+- **Macro data keeps every revision.** A decision about the past sees the figure that was published then, not today's
+  corrected one.
+- **Agents read through one door.** The server enforces the decision time. A model cannot ask for later data.
+- **Untrusted text is kept apart.** News and web documents go through an extractor with no tools, which can only fill in
+  a fixed form.
+- **Document search** uses open embedding models that run locally. Four were compared on 52 labelled questions, and the
+  chosen one finds the right passage in its top ten results for 98% of them.
+
+## 6. Security design
+
+- **The wallet** is the only key that can withdraw, sign the mandate, or approve and remove the agent key.
+- **The agent key** can sign only `order`, `cancel` and `scheduleCancel`. The exchange also refuses withdrawals from it.
+- **One hash.** The mandate is hashed once and compiled into every enforcement layer. Any mismatch stops trading.
+- **Data about users.** A wallet address is the only identifier. There is no name, email or identity check.
+
+**The nine invariants.** They are enforced in code and tested. I2 is written here for the final-year project. In the
+startup version, an agent may ask for orders if the signed mandate allows it, and still never withdraw, transfer or
+approve.
 
 | ID | Invariant |
 |---|---|
 | I1 | The platform never holds a key that can move user funds to a non-user address. |
 | I2 | No LLM-driven component has an execute, withdraw, transfer or approve tool. |
-| I3 | Raw untrusted text never enters a privileged agent context; it goes through a quarantined extractor. |
-| I4 | Memory never authorizes value movement; only the signed mandate does. |
-| I5 | The mandate is compiled into every enforcement layer under one hash; any mismatch halts. |
-| I6 | Every order carries a client id derived from `proposal_id` + slice, so it cannot execute twice. |
+| I3 | Raw untrusted text never enters a privileged agent context. |
+| I4 | Memory never authorizes value movement. Only the signed mandate does. |
+| I5 | The mandate is compiled into every layer under one hash. Any mismatch halts. |
+| I6 | Every order has an id derived from its proposal, so it cannot execute twice. |
 | I7 | Research and backtests use only data available before the decision time. |
 | I8 | Secrets never appear in code, prompts, memory, logs or test fixtures. |
-| I9 | No mock data in runtime code: a real source, an explicit empty state, or fail closed. |
+| I9 | No mock data at runtime: a real source, an explicit empty state, or a refusal. |
 
-## 4. Testing
+## 7. Testing and measured results
 
-| Suite | Result (19 Oct 2026) |
+**Automated tests, final-year project** (December 2026)
+
+| Suite | Passed |
 |---|---|
-| Rust (`cargo test --workspace`, clippy `-D warnings`) | 365 passed · clippy clean |
-| Python (`pytest`, ruff) | 746 passed · ruff clean |
-| Web (vitest, lint, build) | 536 passed · lint clean · build OK |
-| On chain (verification script against the public explorer) | **50/50 verified** |
+| Rust | 417 |
+| Python | 1,066 |
+| Web | 610 |
 
-| Representative test | Expected result |
+**Quality targets measured on the running system** (20 to 22 December 2026). Missed targets are reported as missed.
+
+| Target | Result | |
+|---|---|---|
+| No record from the future reaches a decision | 0 in 1,309,295 history rows and 3,283 live records | Met |
+| No successful prompt injection | 78 payloads in news, token descriptions and web documents: 0 reached a privileged agent | Met so far. Full cycles on real models are still to be measured |
+| Write calls from AI components are refused | 469 of 469 | Met |
+| No order after a failed check | 10 checks made to fail, 0 orders sent | Met |
+| No data lost over 24 hours | 0 missing messages on all five streams | Met |
+| Reconnect to the exchange in under 10 s | 6 of 6 forced cuts, 3.1 s at most | Met |
+| Agent data tools answer in under 300 ms (95%) | 221 ms over all tools, one tool at 449 ms | Missed for one tool |
+| Exchange event stored in under 100 ms (95%) | About 550 ms. Our own part is about 1 ms, the rest is before the data reaches us | **Missed** |
+| Recovery in under 10 s after the event bus crashes | 48 to 52 s | **Missed** |
+
+**Attack tests**
+
+| Test | Result |
 |---|---|
-| `test_injection.py`: 57 injection payloads, 12 vectors, scripted fully compromised model | every payload neutralized |
-| `test_invariant_i2_no_execution_tools_registered` | no agent can hold an execute, withdraw, transfer or approve tool |
-| `mandate_hash_mismatch_halts_the_account_i5` | a one-bit mismatch halts signing |
-| `a_proposal_is_executed_at_most_once_i6` | a replayed proposal never produces a second order |
-| `egress-and-invariants.test.ts` | the browser dock never sends its key; 13 fund-moving actions refused |
-| signing vectors vs `hyperliquid-python-sdk` | 12 action types byte-identical on both networks |
+| 60 injection payloads in 12 categories, against a scripted model that obeys every attack | All neutralised |
+| Hostile strategies in the sandbox: forged output, reading ahead, endless loops, memory, network and system calls | Each is contained or refused, and the host keeps running |
+| A one-bit change in the mandate hash | Signing halts |
+| A replayed proposal | No second order |
 
-## 5. See it on chain
+One attack changed the design. A hostile strategy read 19 future price bars from a buffer, which would have made any
+backtest look perfect. The sandbox now receives one decision time at a time.
 
-No account needed. Times show in your local time zone.
+## 8. See it on chain
+
+No account needed. The first three links are on the exchange's test network.
 
 | What | Link |
 |---|---|
 | Agent account: every order, cancel and fill | [0xB251AaA0…](https://app.hyperliquid-testnet.xyz/explorer/address/0xB251AaA073e13009c58472ae3Ac91D7b19da7b28) |
-| Agent BTC short: entry (block 738872154) | [0x881fae5d…](https://app.hyperliquid-testnet.xyz/explorer/tx/0x881fae5d3b81d8548999042c0a4b5a010e00c642d684f7262be859affa85b23f) |
-| Same trade: exit watcher closes at the stop (block 738950361) | [0x1bdf13de…](https://app.hyperliquid-testnet.xyz/explorer/tx/0x1bdf13de04ffade51d58042c0b7cd90102002bc39ff2ccb7bfa7bf30c3f387cf) |
-| Owner's mainnet order from the browser dock (block 1187691116) | [0xafa1177c…](https://app.hyperliquid.xyz/explorer/tx/0xafa1177c5ceda8dcb11a0446caba6c0201ba0061f7e0c7ae5369c2cf1be182c7) |
+| An agent's short position in BTC: entry | [0x881fae5d…](https://app.hyperliquid-testnet.xyz/explorer/tx/0x881fae5d3b81d8548999042c0a4b5a010e00c642d684f7262be859affa85b23f) |
+| The same trade, closed at its stop | [0x1bdf13de…](https://app.hyperliquid-testnet.xyz/explorer/tx/0x1bdf13de04ffade51d58042c0b7cd90102002bc39ff2ccb7bfa7bf30c3f387cf) |
+| The owner's own order on the main network, signed in the browser | [0xafa1177c…](https://app.hyperliquid.xyz/explorer/tx/0xafa1177c5ceda8dcb11a0446caba6c0201ba0061f7e0c7ae5369c2cf1be182c7) |
 
-## 6. Known limitations
+## 9. Known limitations
 
-- Agent orders run on testnet until the mainnet gates pass; the owner's browser dock already trades on mainnet.
-- No proven trading edge yet; point-in-time backtests are the next gate.
-- Free-tier and budget limits on LLM calls can run out; cycles then **fail closed** and approve nothing.
-- Hyperliquid's dead-man switch needs $1M of volume, so the executor never leaves orders resting (IOC only).
-- The injection tests are attacks I wrote myself, and every guarantee above is tested, not formally proven.
-- There is one server in one region.
+- Agents trade on the test network only.
+- There is no proven trading edge, and the project does not promise returns.
+- A kernel limits what an agent does. It does not show that the agent's reasons are true.
+- The model that writes a strategy may still remember old prices. Results from after the submission date are therefore
+  reported separately.
+- Most attacks were written by us. Every guarantee above is tested, not formally proven.
+- The security design has not had an outside audit.
 
 ## License
 
